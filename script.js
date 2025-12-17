@@ -1,405 +1,423 @@
-document.addEventListener('DOMContentLoaded', () => {
-    // Khởi tạo số dư ban đầu bằng 0 (sẽ được nhập từ Start Modal)
-    let currentBalance = 0;
-    let userBetAmount = 0;
-    let selectedBetSide = null; 
-    const historyBoard = document.getElementById('historyBoard');
-    let transactionHistory = [];
-    let transactionCount = 0;
+// Khởi tạo: Kiểm tra xem đã có tiền lưu trong máy chưa, nếu chưa thì cho 1.000.000
+let savedBalance = localStorage.getItem('casino_balance');
+let user = { 
+    balance: savedBalance !== null ? parseInt(savedBalance) : 1000000 
+};
 
-    // --- CÁC HẰNG SỐ DOM ---
-    const currentBalanceSpan = document.getElementById('currentBalance');
-    const betTaiDiv = document.getElementById('betTai');
-    const betXiuDiv = document.getElementById('betXiu');
-    const betAmountButtons = document.querySelectorAll('.bet-selection-bottom .bet-amount-btn');
-    const allInButton = document.querySelector('.all-in');
-    const placeBetButton = document.getElementById('placeBetBtn');
-    const cancelBetButton = document.getElementById('cancelBetBtn');
-    const diceElements = document.querySelectorAll('.dice');
-    const bettingAreaCenter = document.querySelector('.betting-area-center'); // Vùng lắc xúc xắc
-    const addBalanceBtn = document.querySelector('.add-balance-btn');
+let game = { tempBet: 0, confirmedBet: 0, side: null, phase: 'betting', dice: [1, 1, 1], autoOpenTimer: null };
+
+window.onload = () => {
+    updateUI(); // Hiển thị số tiền đã lưu ngay khi vào trang
+    startNewRound();
+};
+
+// Hàm lưu tiền vào bộ nhớ trình duyệt mỗi khi thay đổi
+function saveToLocal() {
+    localStorage.setItem('casino_balance', user.balance);
+}
+
+function updateUI() {
+    document.getElementById('balance').textContent = user.balance.toLocaleString();
+    document.getElementById('betValue').textContent = (game.tempBet + game.confirmedBet).toLocaleString();
+    document.getElementById('betSideLabel').textContent = game.side ? `CỬA: ${game.side.toUpperCase()}` : "VUI LÒNG CHỌN CỬA";
+    saveToLocal(); // Lưu lại mỗi lần UI cập nhật
+}
+
+// Hàm nạp tiền (Bây giờ sẽ được lưu lại vĩnh viễn)
+function recharge() {
+    user.balance += 500000;
+    updateUI();
+    showNotify("NẠP TIỀN", "Bạn vừa được cộng <span style='color:#f1c40f'>+500,000</span>. Tiền đã được lưu vào hệ thống!");
+}
+
+function selectSide(s, event) {
+    if(game.phase !== 'betting') return;
     
-    // Custom Alert
-    const customAlert = document.getElementById('customAlert');
-    const alertTitle = document.getElementById('alertTitle');
-    const alertMessage = document.getElementById('alertMessage');
-    const alertCloseBtn = document.getElementById('alertCloseBtn');
-    
-    // History Modal
-    const historyModal = document.getElementById('historyModal');
-    const openHistoryModalBtn = document.getElementById('openHistoryModal');
-    const closeHistoryModalBtn = historyModal ? historyModal.querySelector('.modal-close-btn') : null;
-    const transactionTableBody = document.getElementById('transactionTable').querySelector('tbody');
-    const totalTransactionsSpan = document.getElementById('totalTransactions');
-    const netWinningsSpan = document.getElementById('netWinnings');
-    
-    // Start Modal (FORM KHỞI ĐỘNG)
-    const startModal = document.getElementById('startModal');
-    const startGameBtn = document.getElementById('startGameBtn');
-    const playerNameInput = document.getElementById('playerName');
-    const initialBalanceInput = document.getElementById('initialBalance');
-
-
-    // --- HÀM CHUNG & CẬP NHẬT GIAO DIỆN ---
-
-    function updateBalanceDisplay() {
-        currentBalanceSpan.textContent = currentBalance.toLocaleString('en-US');
+    // Kiểm tra không cho đặt 2 cửa cùng lúc
+    if (game.side !== null && game.side !== s && game.confirmedBet > 0) {
+        showNotify("LỖI", "Bạn đã đặt cửa " + game.side.toUpperCase() + " rồi!");
+        return;
     }
 
-    function updateUserBetDisplay() {
-        const userBetTaiSpan = document.getElementById('userBetTai');
-        const userBetXiuSpan = document.getElementById('userBetXiu');
-        // Vì giờ nó là span, không phải div bao ngoài nữa
-        userBetTaiSpan.textContent = selectedBetSide === 'tai' ? userBetAmount.toLocaleString('en-US') : '0';
-        userBetXiuSpan.textContent = selectedBetSide === 'xiu' ? userBetAmount.toLocaleString('en-US') : '0';
-    }
-    
-    function rollDice() {
-        return Math.floor(Math.random() * 6) + 1;
-    }
+    if (user.balance >= currentChipValue) {
+        // Trừ tiền và cộng vào cược
+        user.balance -= currentChipValue;
+        game.confirmedBet += currentChipValue;
+        game.side = s;
 
-    function determineResult(d1, d2, d3) {
-        const total = d1 + d2 + d3;
-        if (d1 === d2 && d2 === d3) {
-            return { side: 'triple', total: total, dice: [d1, d2, d3] };
-        } else if (total >= 11 && total <= 17) {
-            return { side: 'tai', total: total, dice: [d1, d2, d3] };
-        } else if (total >= 4 && total <= 10) {
-            return { side: 'xiu', total: total, dice: [d1, d2, d3] };
-        }
-        return { side: 'error', total: total, dice: [d1, d2, d3] };
-    }
+        // Kích hoạt hiệu ứng tiền bay
+        const targetGate = document.getElementById(`side${s.charAt(0).toUpperCase() + s.slice(1)}`);
+        spawnCoin(event, targetGate);
 
-    function addHistoryItem(result) {
-        const item = document.createElement('div');
-        item.classList.add('history-item');
+        // Hiển thị chọn khung
+        document.querySelectorAll('.gate').forEach(g => g.classList.remove('active'));
+        targetGate.classList.add('active');
         
-        if (result.side === 'tai') {
-            item.classList.add('result-tai');
-            item.textContent = 'T';
-        } else if (result.side === 'xiu') {
-            item.classList.add('result-xiu');
-            item.textContent = 'X';
-        } else if (result.side === 'triple') {
-            item.classList.add('result-triple');
-            item.textContent = result.dice[0];
-        }
-        item.title = `Tổng: ${result.total} (${result.dice.join('-')})`;
-
-        historyBoard.appendChild(item);
-        
-        if (historyBoard.children.length > 30) {
-            historyBoard.removeChild(historyBoard.firstChild);
-        }
-        historyBoard.scrollLeft = historyBoard.scrollWidth;
+        updateUI();
+    } else {
+        showNotify("THÔNG BÁO", "Bạn không đủ số dư!");
     }
+}
+
+function spawnCoin(e, targetEl) {
+    // Tạo phần tử đồng xu
+    const coin = document.createElement('div');
+    coin.className = 'coin-fly';
+    coin.innerText = '$';
     
-    function showCustomAlert(title, message, isWinner = false) {
-        alertTitle.textContent = title;
-        alertMessage.textContent = message;
-        
-        customAlert.classList.add('show');
-        
-        if (isWinner) {
-             alertTitle.style.color = '#fff';
-             alertTitle.style.textShadow = '0 0 10px yellow';
-             alertMessage.style.color = '#ffeb3b'; 
+    // Vị trí xuất phát (tại điểm click hoặc chạm)
+    const startX = e.clientX || e.touches[0].clientX;
+    const startY = e.clientY || e.touches[0].clientY;
+    
+    // Vị trí đích (giữa khung Tài/Xỉu)
+    const rect = targetEl.getBoundingClientRect();
+    const targetX = rect.left + rect.width / 2;
+    const targetY = rect.top + rect.height / 2;
+    
+    // Tính toán khoảng cách bay
+    const diffX = targetX - startX;
+    const diffY = targetY - startY;
+    
+    coin.style.left = startX + 'px';
+    coin.style.top = startY + 'px';
+    coin.style.setProperty('--tx', `${diffX}px`);
+    coin.style.setProperty('--ty', `${diffY}px`);
+    coin.style.animation = 'fly-to-target 0.6s forwards ease-in';
+    
+    document.body.appendChild(coin);
+    
+    // Rung khung cược khi tiền "chạm" đích
+    setTimeout(() => {
+        targetEl.classList.add('bounce');
+        setTimeout(() => targetEl.classList.remove('bounce'), 2000);
+        coin.remove();
+    }, 6000);
+}
+
+document.querySelectorAll('.chip').forEach(btn => {
+    btn.onclick = () => {
+        if(game.phase !== 'betting' || !game.side) return;
+        let val = parseInt(btn.dataset.val);
+        if(user.balance >= val) { 
+            user.balance -= val; 
+            game.tempBet += val; 
+            updateUI(); 
         } else {
-             alertTitle.style.color = 'white';
-             alertTitle.style.textShadow = 'none';
-             alertMessage.style.color = 'white';
+            showNotify("THÔNG BÁO", "Bạn không đủ số dư!");
         }
     }
-    
-    alertCloseBtn.addEventListener('click', () => {
-        customAlert.classList.remove('show');
-    });
-
-    customAlert.addEventListener('click', (e) => {
-        if (e.target === customAlert) {
-            customAlert.classList.remove('show');
-        }
-    });
-
-
-    // --- HÀM QUẢN LÝ GIAO DỊCH (TRANSACTION) ---
-
-    function recordTransaction(type, detail, amount, balanceAfter) {
-        transactionCount++;
-        const transaction = {
-            id: transactionCount,
-            type: type, // 'bet', 'win', 'loss', 'add'
-            detail: detail, // Ví dụ: 'Tài (15)', 'Nạp tiền'
-            amount: amount, // Số tiền thay đổi (+/-)
-            balanceAfter: balanceAfter,
-            timestamp: new Date().toLocaleTimeString('vi-VN')
-        };
-        transactionHistory.unshift(transaction); // Thêm vào đầu (mới nhất)
-        
-        if (transactionHistory.length > 100) {
-            transactionHistory.pop();
-        }
-    }
-    
-    function displayTransactionHistory() {
-        if (!transactionTableBody) return;
-        transactionTableBody.innerHTML = '';
-        let totalNetWinnings = 0;
-
-        transactionHistory.forEach(txn => {
-            const row = transactionTableBody.insertRow();
-            
-            let amountClass = 'txn-neutral';
-            let formattedAmount = txn.amount.toLocaleString('en-US');
-            
-            if (txn.type === 'win' || txn.type === 'add') {
-                amountClass = 'txn-win';
-                totalNetWinnings += txn.amount;
-                formattedAmount = `+${formattedAmount}`;
-            } else if (txn.type === 'loss' || txn.type === 'bet') {
-                amountClass = 'txn-loss';
-                totalNetWinnings += txn.amount; // amount sẽ là giá trị âm
-            }
-
-            // Dòng 1: ID
-            row.insertCell(0).textContent = txn.id;
-            
-            // Dòng 2: Loại giao dịch
-            let typeCell = row.insertCell(1);
-            typeCell.textContent = txn.type === 'bet' ? 'CƯỢC' : (txn.type === 'win' ? 'THẮNG' : (txn.type === 'loss' ? 'THUA' : (txn.type === 'add' ? 'NẠP TIỀN' : 'KHÁC')));
-            
-            // Dòng 3: Chi tiết
-            row.insertCell(2).textContent = txn.detail;
-
-            // Dòng 4: Thay đổi tiền
-            let changeCell = row.insertCell(3);
-            changeCell.textContent = formattedAmount;
-            changeCell.classList.add(amountClass);
-
-            // Dòng 5: Số dư cuối
-            row.insertCell(4).textContent = txn.balanceAfter.toLocaleString('en-US');
-        });
-
-        // Cập nhật thống kê
-        totalTransactionsSpan.textContent = transactionCount;
-        netWinningsSpan.textContent = totalNetWinnings.toLocaleString('en-US');
-        netWinningsSpan.classList.toggle('stat-loss', totalNetWinnings < 0);
-        netWinningsSpan.classList.toggle('stat-win', totalNetWinnings >= 0);
-    }
-    
-    // --- XỬ LÝ SỰ KIỆN MỞ/ĐÓNG MODAL LỊCH SỬ ---
-    
-    if (openHistoryModalBtn && historyModal) {
-        openHistoryModalBtn.addEventListener('click', () => {
-            if (!startModal.classList.contains('active-start-modal')) {
-                displayTransactionHistory(); 
-                historyModal.classList.add('active'); 
-            }
-        });
-    }
-
-    if (closeHistoryModalBtn && historyModal) {
-        closeHistoryModalBtn.addEventListener('click', () => {
-            historyModal.classList.remove('active'); 
-        });
-    }
-
-    if (historyModal) {
-        historyModal.addEventListener('click', (e) => {
-            if (e.target === historyModal) {
-                historyModal.classList.remove('active');
-            }
-        });
-    }
-
-
-    // --- LOGIC FORM KHỞI ĐỘNG ---
-
-    function initializeGame(initialBal) {
-        currentBalance = initialBal;
-        updateBalanceDisplay();
-        updateUserBetDisplay();
-        
-        // Thêm lịch sử giả định ban đầu cho giao diện đỡ trống
-        for (let i = 0; i < 10; i++) {
-            const d1 = rollDice();
-            const d2 = rollDice();
-            const d3 = rollDice();
-            const result = determineResult(d1, d2, d3);
-            addHistoryItem(result);
-        }
-    }
-    
-    startGameBtn.addEventListener('click', () => {
-        const name = playerNameInput.value.trim();
-        const initialBalance = parseInt(initialBalanceInput.value);
-        
-        if (name === '' || name.length > 20) {
-            showCustomAlert('LỖI', 'Vui lòng nhập tên hợp lệ (dưới 20 ký tự).');
-            return;
-        }
-
-        if (isNaN(initialBalance) || initialBalance < 100000) {
-            showCustomAlert('LỖI', 'Số dư khởi tạo phải là số và tối thiểu 100,000.');
-            return;
-        }
-
-        // Ẩn Modal và bắt đầu trò chơi
-        startModal.classList.remove('active-start-modal');
-        
-        // Khởi tạo trò chơi với số dư nhập vào
-        initializeGame(initialBalance);
-        
-        // Ghi lại giao dịch khởi tạo
-        recordTransaction('add', 'Khởi tạo tài khoản', initialBalance, initialBalance);
-    });
-
-    // --- LOGIC CHƠI GAME & ĐẶT CƯỢC ---
-    
-    // Xử lý chọn Tài/Xỉu
-    [betTaiDiv, betXiuDiv].forEach(div => {
-        div.addEventListener('click', () => {
-            if (bettingAreaCenter.classList.contains('shaking')) return;
-            const side = div.id === 'betTai' ? 'tai' : 'xiu';
-            
-            if (selectedBetSide === side) {
-                selectedBetSide = null;
-                div.classList.remove('selected');
-            } else {
-                selectedBetSide = side;
-                betTaiDiv.classList.remove('selected');
-                betXiuDiv.classList.remove('selected');
-                div.classList.add('selected');
-            }
-            updateUserBetDisplay();
-        });
-    });
-
-    // Xử lý chọn số tiền
-    betAmountButtons.forEach(button => {
-        button.addEventListener('click', () => {
-            if (bettingAreaCenter.classList.contains('shaking')) return;
-            betAmountButtons.forEach(btn => btn.classList.remove('selected-amount'));
-            const amount = parseInt(button.dataset.amount);
-            
-            if (currentBalance >= amount) {
-                userBetAmount = amount;
-                button.classList.add('selected-amount');
-            } else {
-                showCustomAlert('LỖI', 'Số dư không đủ để đặt cược số tiền này!');
-                userBetAmount = 0; 
-            }
-            updateUserBetDisplay();
-        });
-    });
-    
-    // Xử lý ALL-IN
-    allInButton.addEventListener('click', () => {
-        if (bettingAreaCenter.classList.contains('shaking')) return;
-        betAmountButtons.forEach(btn => btn.classList.remove('selected-amount'));
-        userBetAmount = currentBalance;
-        updateUserBetDisplay();
-    });
-
-    // Xử lý HỦY CƯỢC
-    cancelBetButton.addEventListener('click', () => {
-        if (bettingAreaCenter.classList.contains('shaking')) return;
-        userBetAmount = 0;
-        selectedBetSide = null;
-        betTaiDiv.classList.remove('selected');
-        betXiuDiv.classList.remove('selected');
-        betAmountButtons.forEach(btn => btn.classList.remove('selected-amount'));
-        updateUserBetDisplay();
-    });
-
-    // Xử lý NẠP TIỀN
-    addBalanceBtn.addEventListener('click', () => {
-        const addedAmount = 1000000;
-        currentBalance += addedAmount; 
-        updateBalanceDisplay();
-        
-        // Ghi lại giao dịch NẠP TIỀN
-        recordTransaction('add', 'Nạp tiền thủ công', addedAmount, currentBalance);
-        showCustomAlert('NẠP TIỀN THÀNH CÔNG', `Đã cộng thêm ${addedAmount.toLocaleString('en-US')} vào tài khoản.`, true);
-    });
-
-    // Xử lý ĐẶT CƯỢC VÀ KẾT QUẢ
-    placeBetButton.addEventListener('click', () => {
-        if (bettingAreaCenter.classList.contains('shaking')) return; 
-
-        if (userBetAmount === 0 || selectedBetSide === null) {
-            showCustomAlert('LỖI', 'Vui lòng chọn số tiền và Tài/Xỉu!');
-            return;
-        }
-
-        if (currentBalance < userBetAmount) {
-            showCustomAlert('LỖI', 'Số dư không đủ!');
-            return;
-        }
-
-        const betAmount = userBetAmount;
-        currentBalance -= betAmount;
-        updateBalanceDisplay();
-
-        // Ghi lại giao dịch ĐẶT CƯỢC (tiền cược đã bị trừ)
-        recordTransaction('bet', selectedBetSide.toUpperCase(), -betAmount, currentBalance);
-
-        bettingAreaCenter.classList.add('shaking');
-        diceElements.forEach(dice => dice.textContent = ''); 
-
-        setTimeout(() => {
-            bettingAreaCenter.classList.remove('shaking');
-
-            const dice1 = rollDice();
-            const dice2 = rollDice();
-            const dice3 = rollDice();
-            const result = determineResult(dice1, dice2, dice3); 
-
-            diceElements[0].textContent = dice1;
-            diceElements[1].textContent = dice2;
-            diceElements[2].textContent = dice3;
-
-            const totalDisplay = document.querySelector('.dice-total');
-            totalDisplay.textContent = result.total;
-
-            let alertMsg = '';
-            let isWinner = false;
-            const winningsRate = 1.95; // Tỉ lệ trả 1:0.95
-
-            if (result.side === 'triple') {
-                alertMsg = `Kết quả: Bộ ba ${result.dice[0]}! Bạn đã thua (Nhà cái thắng).`;
-                // Đã bị trừ tiền cược (betAmount), tiền thay đổi ròng là 0 (vì đã trừ ở bước đầu).
-                recordTransaction('loss', `${selectedBetSide.toUpperCase()} (${result.total}) - Bộ ba`, 0, currentBalance);
-                
-            } else if (result.side === selectedBetSide) {
-                const winningsNet = betAmount * (winningsRate - 1); // Tiền thắng ròng
-                currentBalance += (betAmount + winningsNet); // Hoàn cược + tiền thắng ròng
-                isWinner = true;
-                alertMsg = `CHÚC MỪNG! Bạn đã thắng ${winningsNet.toLocaleString('en-US')}!`;
-                
-                // Ghi lại giao dịch THẮNG (ghi nhận tiền thắng ròng)
-                recordTransaction('win', `${result.side.toUpperCase()} (${result.total})`, winningsNet, currentBalance); 
-
-            } else {
-                 alertMsg = `Rất tiếc! Kết quả là ${result.side.toUpperCase()} (${result.total}).`;
-                 // Đã bị trừ tiền cược (betAmount), tiền thay đổi ròng là 0.
-                 recordTransaction('loss', `${selectedBetSide.toUpperCase()} (${result.total})`, 0, currentBalance);
-            }
-            
-            showCustomAlert(isWinner ? 'CHIẾN THẮNG!' : 'THUA CƯỢC', alertMsg, isWinner);
-
-            addHistoryItem(result);
-            
-            updateBalanceDisplay();
-            
-            // Đặt lại cược
-            userBetAmount = 0;
-            selectedBetSide = null;
-            betTaiDiv.classList.remove('selected');
-            betXiuDiv.classList.remove('selected');
-            betAmountButtons.forEach(btn => btn.classList.remove('selected-amount'));
-            updateUserBetDisplay();
-
-        }, 1500); 
-    });
 });
+
+function betAll() {
+    if(game.phase !== 'betting' || !game.side) return;
+    game.tempBet += user.balance; 
+    user.balance = 0; 
+    updateUI();
+}
+
+function confirmBet() {
+    if(game.tempBet <= 0 && game.confirmedBet <= 0) return showNotify("THÔNG BÁO", "Bạn chưa đặt cược!");
+    if(game.tempBet > 0) {
+        game.confirmedBet += game.tempBet; 
+        game.tempBet = 0;
+        updateUI();
+        showNotify("THÀNH CÔNG", "Đặt cược thành công!");
+    }
+}
+
+function clearBet() {
+    if(game.phase !== 'betting') return;
+    user.balance += (game.tempBet + game.confirmedBet);
+    game.tempBet = 0; 
+    game.confirmedBet = 0; 
+    game.side = null;
+    document.querySelectorAll('.gate').forEach(g => g.classList.remove('active'));
+    updateUI();
+}
+
+function startNewRound() {
+    game.phase = 'betting'; 
+    game.tempBet = 0; 
+    game.confirmedBet = 0; 
+    game.side = null;
+    document.querySelectorAll('.gate').forEach(g => g.classList.remove('active'));
+    const lid = document.getElementById('lid');
+    lid.style.transition = '0.5s'; 
+    lid.style.transform = 'translate(0,0)'; 
+    lid.style.opacity = '1';
+    updateUI();
+    
+    let t = 25;
+    const itv = setInterval(() => {
+        document.getElementById('timer').textContent = t;
+        if(t <= 0) { 
+            clearInterval(itv); 
+            startWaiting(); 
+        }
+        t--;
+    }, 1000);
+}
+
+function startWaiting() {
+    game.phase = 'waiting';
+    game.dice = [1,2,3].map(() => Math.floor(Math.random()*6)+1);
+    game.dice.forEach((v, i) => drawDice(`d${i+1}`, v));
+
+    game.autoOpenTimer = setTimeout(() => {
+        if(game.phase === 'waiting') {
+            openLid();
+        }
+    }, 3000);
+}
+
+function openLid() {
+    const lid = document.getElementById('lid');
+    lid.style.transition = '1s ease-in-out';
+    lid.style.transform = 'translate(220px, -60px) rotate(40deg)';
+    lid.style.opacity = '0';
+    setTimeout(processResult, 1000);
+}
+
+// Logic Nặn bát
+let lidEl = document.getElementById('lid'), isDragging = false, startX, startY;
+lidEl.onmousedown = (e) => { 
+    if(game.phase === 'waiting') { 
+        isDragging = true; startX = e.clientX; startY = e.clientY; 
+        lidEl.style.transition = 'none'; 
+        clearTimeout(game.autoOpenTimer);
+    } 
+};
+document.onmousemove = (e) => {
+    if(!isDragging) return;
+    let dx = e.clientX - startX, dy = e.clientY - startY;
+    lidEl.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx/15}deg)`;
+    if(Math.sqrt(dx*dx + dy*dy) > 130) { 
+        isDragging = false; 
+        lidEl.style.transition = '0.5s'; 
+        openLid(); 
+    }
+};
+document.onmouseup = () => isDragging = false;
+
+// Hàm xử lý kết quả và thiết lập vòng lặp phiên mới
+function processResult() {
+    if(game.phase === 'result') return;
+    game.phase = 'result';
+    
+    const total = game.dice.reduce((a,b) => a+b, 0);
+    const winSide = total >= 11 ? 'tai' : 'xiu';
+    
+    const overlay = document.getElementById('resultOverlay');
+    const statusEl = document.getElementById('resStatus');
+    const moneyEl = document.getElementById('resMoney');
+
+    // 1. Hiển thị thông báo nếu có cược
+    if(game.confirmedBet > 0 && game.side) {
+        if(game.side === winSide) {
+            let profit = Math.floor(game.confirmedBet * 0.95);
+            user.balance += (game.confirmedBet + profit);
+            statusEl.textContent = "THẮNG";
+            statusEl.className = "win-color";
+            moneyEl.textContent = "+" + profit.toLocaleString();
+        } else {
+            statusEl.textContent = "THUA";
+            statusEl.className = "lose-color";
+            moneyEl.textContent = "-" + game.confirmedBet.toLocaleString();
+        }
+        overlay.style.display = 'flex';
+        
+        // Sau 3 giây đóng bảng kết quả và chuẩn bị phiên mới
+        setTimeout(() => {
+            overlay.style.display = 'none';
+            setTimeout(startNewRound, 1000); // Chờ 1 giây rồi sang phiên mới
+        }, 3000);
+    } else {
+        // Nếu KHÔNG cược, chỉ ghi nhận kết quả vào roadmap và sang phiên mới luôn
+        addRoadmap(winSide);
+        setTimeout(startNewRound, 2000); 
+    }
+
+    if(game.confirmedBet > 0) {
+        addRoadmap(winSide);
+        updateUI();
+    }
+}
+
+// Hàm khởi tạo phiên mới (Reset toàn bộ trạng thái)
+function startNewRound() {
+    game.phase = 'betting'; 
+    game.tempBet = 0; 
+    game.confirmedBet = 0; 
+    game.side = null;
+    
+    document.querySelectorAll('.gate').forEach(g => g.classList.remove('active'));
+    document.getElementById('resultOverlay').style.display = 'none';
+    
+    const lid = document.getElementById('lid');
+    const plate = document.getElementById('mainPlate');
+    
+    // 1. Đậy nắp lại
+    lid.style.transition = '0.5s ease-out';
+    lid.style.transform = 'translate(0,0) rotate(0deg)';
+    lid.style.opacity = '1';
+    
+    // 2. Bắt đầu lắc nhẹ ngay khi đậy nắp
+    plate.classList.add('is-shaking');
+    
+    // 3. Sau 1 giây thì dừng lắc
+    setTimeout(() => {
+        plate.classList.remove('is-shaking');
+    }, 1000);
+
+    updateUI();
+    
+    // 4. Bắt đầu đếm ngược đặt cược
+    let t = 25;
+    const itv = setInterval(() => {
+        document.getElementById('timer').textContent = t;
+        if(t <= 0) { 
+            clearInterval(itv); 
+            // Khi hết giờ, chuyển sang trạng thái chờ nặn
+            startWaiting(); 
+        }
+        t--;
+    }, 1000);
+}
+// Hàm lắc xúc xắc và chuẩn bị nặn
+function startWaiting() {
+    game.phase = 'waiting';
+    // Tạo kết quả xúc xắc ngẫu nhiên
+    game.dice = [1,2,3].map(() => Math.floor(Math.random()*6)+1);
+    game.dice.forEach((v, i) => drawDice(`d${i+1}`, v));
+
+    // Sau 3 giây nếu không ai nặn thì tự động mở nắp
+    game.autoOpenTimer = setTimeout(() => {
+        if(game.phase === 'waiting') {
+            openLid();
+        }
+    }, 3000);
+}
+
+function openLid() {
+    const lid = document.getElementById('lid');
+    lid.style.transition = '1s ease-in-out';
+    lid.style.transform = 'translate(220px, -60px) rotate(40deg)';
+    lid.style.opacity = '0';
+    setTimeout(processResult, 1000);
+
+    addRoadmap(winSide); 
+    updateUI(); // Lưu tiền sau ván đấu
+    setTimeout(startNewRound, 4000);
+}
+
+function addRoadmap(res) {
+    const dot = document.createElement('div');
+    dot.className = `dot dot-${res}`;
+    const roadmap = document.getElementById('roadmap');
+    roadmap.appendChild(dot);
+    if(roadmap.children.length > 18) roadmap.removeChild(roadmap.firstChild);
+}
+
+function drawDice(id, val) {
+    const el = document.getElementById(id); el.innerHTML = '';
+    const patterns = { 1:[[50,50]], 2:[[25,25],[75,75]], 3:[[20,20],[50,50],[80,80]], 4:[[25,25],[25,75],[75,25],[75,75]], 5:[[25,25],[25,75],[75,25],[75,75],[50,50]], 6:[[25,25],[50,25],[75,25],[25,75],[50,75],[75,75]] };
+    patterns[val].forEach(p => {
+        const d = document.createElement('div');
+        d.style.cssText = `position:absolute; width:9px; height:9px; background:#222; border-radius:50%; top:${p[0]}%; left:${p[1]}%; transform:translate(-50%,-50%)`;
+        if(val === 1) { d.style.background = 'red'; d.style.width = '12px'; d.style.height = '12px'; }
+        el.appendChild(d);
+    });
+}
+
+function showNotify(title, msg) {
+    document.getElementById('popTitle').textContent = title;
+    document.getElementById('popMsg').innerHTML = msg;
+    document.getElementById('notifyPopup').style.display = 'flex';
+}
+function closeNotify() { document.getElementById('notifyPopup').style.display = 'none'; }
+let currentChipValue = 10000; // Mặc định chọn chip 10k khi vào game
+
+// 1. Chọn Chip (Không trừ tiền ngay, chỉ là chọn mệnh giá)
+document.querySelectorAll('.chip').forEach(btn => {
+    btn.onclick = () => {
+        // Xóa hiệu ứng chọn ở các chip khác
+        document.querySelectorAll('.chip').forEach(c => c.style.border = "2px solid #555");
+        // Làm nổi bật chip đang chọn
+        btn.style.border = "3px solid #fff";
+        currentChipValue = parseInt(btn.dataset.val);
+    }
+});
+
+// 2. Chạm vào TÀI/XỈU là CƯỢC LUÔN
+function selectSide(s) {
+    if(game.phase !== 'betting') return;
+    
+    // Nếu đổi cửa giữa chừng (ví dụ đang cược Tài mà bấm Xỉu)
+    if (game.side !== null && game.side !== s && game.confirmedBet > 0) {
+        showNotify("LỖI", "Bạn đã đặt cửa " + game.side.toUpperCase() + ", không thể đặt thêm cửa khác!");
+        return;
+    }
+
+    if (user.balance >= currentChipValue) {
+        user.balance -= currentChipValue;
+        game.confirmedBet += currentChipValue;
+        game.side = s;
+        
+        // Hiển thị hiệu ứng chọn khung
+        document.querySelectorAll('.gate').forEach(g => g.classList.remove('active'));
+        document.getElementById(`side${s.charAt(0).toUpperCase() + s.slice(1)}`).classList.add('active');
+        
+        updateUI();
+    } else {
+        showNotify("THÔNG BÁO", "Bạn không đủ số dư!");
+    }
+}
+
+// 3. Nút Hủy cược (Hoàn tiền nếu trong thời gian đặt)
+function clearBet() {
+    if(game.phase !== 'betting') return;
+    if(game.confirmedBet > 0) {
+        user.balance += game.confirmedBet;
+        game.confirmedBet = 0;
+        game.side = null;
+        document.querySelectorAll('.gate').forEach(g => g.classList.remove('active'));
+        updateUI();
+    }
+}
+
+// 4. Bỏ qua bước Confirm, hàm updateUI sẽ tự lưu LocalStorage
+function updateUI() {
+    document.getElementById('balance').textContent = user.balance.toLocaleString();
+    document.getElementById('betValue').textContent = game.confirmedBet.toLocaleString();
+    document.getElementById('betSideLabel').textContent = game.side ? `ĐANG CƯỢC: ${game.side.toUpperCase()}` : "CHƯA ĐẶT CƯỢC";
+    saveToLocal();
+    // Hàm cập nhật lịch sử
+function addRoadmap(winSide) {
+    const historyBoard = document.getElementById('historyBoard');
+    
+    // Tạo viên kết quả mới
+    const dot = document.createElement('div');
+    dot.className = `dot dot-${winSide}`;
+    
+    // Thêm vào khung
+    historyBoard.appendChild(dot);
+
+    // Nếu có quá 18 kết quả, xóa kết quả cũ nhất để giữ khung gọn gàng
+    if (historyBoard.children.length > 18) {
+        historyBoard.removeChild(historyBoard.firstChild);
+    }
+}
+
+// Lưu ý: Đảm bảo trong hàm processResult() của bạn có gọi addRoadmap(winSide)
+function processResult() {
+    // ... code xử lý thắng thua cũ ...
+
+    const total = game.dice.reduce((a, b) => a + b, 0);
+    const winSide = total >= 11 ? 'tai' : 'xiu';
+
+    // Cập nhật lịch sử vào khung
+    addRoadmap(winSide);
+
+    // ... code tự động sang phiên mới ...
+}
+}
