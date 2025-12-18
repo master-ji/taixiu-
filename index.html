@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Casino Royal - Compact</title>
     <link rel="stylesheet" href="style.css">
 </head>
@@ -38,19 +38,16 @@
     <span class="gate-title">XỈU</span>
             </div>
         </div>
-
-        <div class="bet-summary">
-            <small id="betSideLabel">CHỌN CỬA ĐỂ CƯỢC</small>
-            <div id="betValue">0</div>
-        </div>
-
-        <div class="chip-rack">
-            <button class="chip" data-val="10000" style="background:#1abc9c">10K</button>
-            <button class="chip" data-val="50000" style="background:#3498db">50K</button>
-            <button class="chip" data-val="100000" style="background:#9b59b6">100K</button>
-            <button class="chip" data-val="500000" style="background:#e67e22">500K</button>
-        </div>
-
+<div class="bet-summary">
+    <small id="betSideLabel">CHƯA ĐẶT CƯỢC</small>
+    <div id="betValue">0</div>
+</div>
+<div class="chip-rack">
+    <button class="chip" data-val="10000" style="background:#1abc9c">10K</button>
+    <button class="chip" data-val="50000" style="background:#3498db">50K</button>
+    <button class="chip" data-val="100000" style="background:#9b59b6">100K</button>
+    <button class="chip" data-val="500000" style="background:#e67e22">500K</button>
+</div>
         <div class="actions">
             <button class="btn btn-allin" onclick="betAll()">ALL IN</button>
             <button class="btn btn-confirm" onclick="confirmBet()">XÁC NHẬN CƯỢC</button>
@@ -61,7 +58,6 @@
     <div id="notifyPopup" class="overlay flex-center">
         <div class="popup"><h3 id="popTitle"></h3><p id="popMsg"></p><button onclick="closeNotify()">OK</button></div>
     </div>
-
     <div id="resultOverlay" class="overlay flex-center">
         <div class="res-box"><h1 id="resStatus"></h1><h2 id="resMoney"></h2></div>
     </div>
